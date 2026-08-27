@@ -50,7 +50,7 @@ def _woe_transform(series: pd.Series, y: pd.Series, bins: int = 5) -> pd.Series:
     return bucket.astype(str).map(woe.to_dict()).astype(float).fillna(0.0)
 
 
-def generate(n_loans: int = 320, seed: int = 42) -> dict:
+def generate(n_loans: int = 350, seed: int = 42) -> dict:
     FIGURES.mkdir(parents=True, exist_ok=True)
     TABLES.mkdir(parents=True, exist_ok=True)
     plt.rcParams.update({"figure.dpi": 120, "font.size": 9})
@@ -83,7 +83,7 @@ def generate(n_loans: int = 320, seed: int = 42) -> dict:
     fig, ax = plt.subplots(figsize=(6.8, 3.6))
     ax.bar(waterfall["step"], waterfall["el_rate"], color=["#4c78a8", "#e45756", "#f58518", "#54a24b"])
     ax.set_ylabel("EL rate")
-    ax.set_title("CECL reserve waterfall by scenario")
+    ax.set_title("CECL reserve by scenario")
     fig.tight_layout()
     fig.savefig(FIGURES / "reserve_waterfall.png")
     plt.close(fig)
@@ -148,8 +148,15 @@ def generate(n_loans: int = 320, seed: int = 42) -> dict:
     plt.close(fig)
 
     captions = {
-        "km_by_segment.png": "Seasoning and mix: prime survives because it prepays, not because it never defaults. That is why S_T is a competing-risk product.",
-        "reserve_waterfall.png": "Changing scenario weights moves the reserve. Downside sits above baseline; the last bar is the weighted number that goes to unit economics.",
+        "km_by_segment.png": (
+            "Prime's competing-risk survival falls faster than subprime after ~month 15 "
+            "because prime borrowers exit via prepayment, not because they default more. "
+            "That is why S_T keeps prepay in the product."
+        ),
+        "reserve_waterfall.png": (
+            "Reserve by scenario (grouped bars, not a bridge-style waterfall). "
+            "Downside sits above baseline; the last bar is the weight-averaged number that goes to unit economics."
+        ),
         "dendrogram.png": "Hierarchical clustering of IV-screened candidates. One representative per cluster is what enters the hazard, not the whole correlated block.",
         "roll_rate.png": "Status-to-status roll rates. Charge-off is an absorbing exit; prepaid and attrited are the competing risks the default-only model would ignore.",
         "vif_pre_post_woe.png": "WOE binning is a collinearity tool, not a mystery transform. VIF dropping under 5 is the reason a representative can sit next to a macro factor.",
@@ -161,4 +168,10 @@ def generate(n_loans: int = 320, seed: int = 42) -> dict:
 
 
 if __name__ == "__main__":
-    print(json.dumps(generate(), indent=2, default=str))
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--n", type=int, default=350)
+    parser.add_argument("--seed", type=int, default=42)
+    args = parser.parse_args()
+    print(json.dumps(generate(n_loans=args.n, seed=args.seed), indent=2, default=str))

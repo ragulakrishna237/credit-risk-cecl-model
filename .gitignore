@@ -20,9 +20,7 @@ build/
 .idea/
 .vscode/
 
-# Generated artifacts (figures + tables are rebuilt from the generator)
-artifacts/figures/*
-!artifacts/figures/.gitkeep
+# Generated tables/models (figures are checked in so the README renders)
 artifacts/tables/*
 !artifacts/tables/.gitkeep
 artifacts/models/*
