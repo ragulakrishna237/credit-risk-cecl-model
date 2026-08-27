@@ -1,0 +1,21 @@
+[project]
+name = "credit-risk-cecl-model"
+version = "0.1.0"
+description = "First-principles CECL reserve model: competing-risk hazard, EAD as a rate, LGD from a recovery curve."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+exclude = ["notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+ignore = ["E501"]

@@ -1,0 +1,29 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Secrets / env
+.env
+.env.*
+!.env.example
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
+
+# Generated artifacts (figures + tables are rebuilt from the generator)
+artifacts/figures/*
+!artifacts/figures/.gitkeep
+artifacts/tables/*
+!artifacts/tables/.gitkeep
+artifacts/models/*
+!artifacts/models/.gitkeep
