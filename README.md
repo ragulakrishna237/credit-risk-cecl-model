@@ -81,10 +81,11 @@ src/lgd/recovery_curve.py            marginal recoveries, discounted, cost-nette
 src/segmentation/hierarchical_clustering.py
 src/scenario/macro_overlay.py        baseline / downside / stagflation + reversion
 src/cecl/identity.py                 LGD × Σ S_T·PD_T·EAD_T
+docs/cecl_pipeline_walkthrough.html  interactive twelve-stage pipeline map
 workbook/unit_economics_workbook.xlsx
 ```
 
-The identity everything else has to stay consistent with lives in `src/cecl/identity.py`.
+The identity everything else has to stay consistent with lives in `src/cecl/identity.py`. An interactive twelve-stage map of that pipeline is in [`docs/cecl_pipeline_walkthrough.html`](docs/cecl_pipeline_walkthrough.html) — open it in a browser and click any box.
 
 ## Key results (how to read them)
 
