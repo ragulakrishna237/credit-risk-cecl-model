@@ -22,11 +22,14 @@ from src.ead.rate_model import fit_ead_rate_model  # noqa: E402
 from src.lgd.recovery_curve import lgd_by_segment  # noqa: E402
 from src.scenario.macro_overlay import DEFAULT_WEIGHTS, overlay_macro_on_frame  # noqa: E402
 from src.segmentation.hierarchical_clustering import (  # noqa: E402
-    CANDIDATES,
+    VIF_CEILING,
+    VIF_CHART_FEATURES,
+    VIF_DIAGNOSTIC_N,
+    VIF_DIAGNOSTIC_SEED,
+    assert_vif_below_ceiling,
     cluster_features,
-    loan_level,
     prescreen,
-    vif_table,
+    vif_pre_post_woe,
 )
 from src.survival.discrete_hazard import fit_all_causes  # noqa: E402
 from src.survival.kaplan_meier import kaplan_meier_hazards  # noqa: E402
@@ -34,20 +37,6 @@ from src.survival.score import score_hazards  # noqa: E402
 
 FIGURES = ROOT / "artifacts" / "figures"
 TABLES = ROOT / "artifacts" / "tables"
-
-
-def _woe_transform(series: pd.Series, y: pd.Series, bins: int = 5) -> pd.Series:
-    try:
-        bucket = pd.qcut(series, q=bins, duplicates="drop")
-    except ValueError:
-        return series.rank(pct=True)
-    tab = pd.crosstab(bucket, y)
-    if tab.shape[1] < 2:
-        return series.rank(pct=True)
-    goods = tab.iloc[:, 0].replace(0, 0.5)
-    bads = tab.iloc[:, 1].replace(0, 0.5)
-    woe = np.log((goods / goods.sum()) / (bads / bads.sum()))
-    return bucket.astype(str).map(woe.to_dict()).astype(float).fillna(0.0)
 
 
 def generate(n_loans: int = 350, seed: int = 42) -> dict:
@@ -115,37 +104,29 @@ def generate(n_loans: int = 350, seed: int = 42) -> dict:
     fig.savefig(FIGURES / "roll_rate.png")
     plt.close(fig)
 
-    # 5. VIF before / after WOE
-    loans = loan_level(panel)
-    feats = [c for c in CANDIDATES if c in loans.columns][:6]
-    vif_before = vif_table(panel, feats)
-    woe_frame = loans.copy()
-    for c in feats:
-        woe_frame[c] = _woe_transform(loans[c], loans["flag_default"])
-    # vif_table reads loan_level(panel); compute directly on woe_frame
-    from sklearn.linear_model import LinearRegression
-
-    rows = []
-    x = woe_frame[feats].astype(float).replace([np.inf, -np.inf], np.nan).dropna()
-    for feat in feats:
-        y = x[feat].to_numpy()
-        others = x.drop(columns=[feat]).to_numpy()
-        r2 = LinearRegression().fit(others, y).score(others, y)
-        rows.append({"feature": feat, "vif": 1.0 / max(1e-8, 1.0 - r2)})
-    vif_after = pd.DataFrame(rows)
+    # 5. VIF before / after WOE — diagnostic panel only, not the published reserve run.
+    vif_panel = generate_panel(n_loans=VIF_DIAGNOSTIC_N, seed=VIF_DIAGNOSTIC_SEED, scenario="baseline")
+    vif_before, vif_after, vif_feats = vif_pre_post_woe(vif_panel, VIF_CHART_FEATURES)
+    assert_vif_below_ceiling(vif_before, vif_feats, VIF_CEILING)
+    assert_vif_below_ceiling(vif_after, vif_feats, VIF_CEILING)
     fig, ax = plt.subplots(figsize=(7.2, 3.8))
-    idx = np.arange(len(feats))
-    ax.bar(idx - 0.2, vif_before.set_index("feature").loc[feats, "vif"], 0.4, label="raw")
-    ax.bar(idx + 0.2, vif_after.set_index("feature").loc[feats, "vif"], 0.4, label="after WOE")
-    ax.axhline(5, ls="--", c="grey")
+    idx = np.arange(len(VIF_CHART_FEATURES))
+    ax.bar(idx - 0.2, vif_before.set_index("feature").loc[VIF_CHART_FEATURES, "vif"], 0.4, label="raw")
+    ax.bar(idx + 0.2, vif_after.set_index("feature").loc[VIF_CHART_FEATURES, "vif"], 0.4, label="after WOE")
+    ax.axhline(VIF_CEILING, ls="--", c="grey")
     ax.set_xticks(idx)
-    ax.set_xticklabels(feats, rotation=30, ha="right")
+    ax.set_xticklabels(VIF_CHART_FEATURES, rotation=30, ha="right")
     ax.set_ylabel("VIF")
     ax.set_title("VIF before / after WOE binning")
     ax.legend()
     fig.tight_layout()
     fig.savefig(FIGURES / "vif_pre_post_woe.png")
     plt.close(fig)
+    raw_max = float(vif_before["vif"].max())
+    woe_max = float(vif_after["vif"].max())
+    vif_detail = ", ".join(
+        f"{row.feature} {row.vif:.2f}" for row in vif_after.itertuples(index=False)
+    )
 
     captions = {
         "km_by_segment.png": (
@@ -159,7 +140,13 @@ def generate(n_loans: int = 350, seed: int = 42) -> dict:
         ),
         "dendrogram.png": "Hierarchical clustering of IV-screened candidates. One representative per cluster is what enters the hazard, not the whole correlated block.",
         "roll_rate.png": "Status-to-status roll rates. Charge-off is an absorbing exit; prepaid and attrited are the competing risks the default-only model would ignore.",
-        "vif_pre_post_woe.png": "WOE binning is a collinearity tool, not a mystery transform. VIF dropping under 5 is the reason a representative can sit next to a macro factor.",
+        "vif_pre_post_woe.png": (
+            f"VIF diagnostic on n={VIF_DIAGNOSTIC_N}, seed={VIF_DIAGNOSTIC_SEED} "
+            f"(not the published n=350/seed=42 reserve run). "
+            f"`fico_change = fico_current - fico_orig` replaces `fico_orig` so orig/current "
+            f"FICO are not a near-duplicate pair. After WOE, max VIF is {woe_max:.2f} "
+            f"(raw max {raw_max:.2f}); both sit under {VIF_CEILING:g}. After-WOE by feature: {vif_detail}."
+        ),
     }
     (TABLES / "graph_captions.json").write_text(json.dumps(captions, indent=2))
     clustered.to_csv(TABLES / "risk_factor_clusters.csv", index=False)

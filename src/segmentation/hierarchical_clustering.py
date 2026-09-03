@@ -22,9 +22,27 @@ CANDIDATES = [
     "macro",
     "original_balance",
     "credit_limit",
-    "current_balance",
+    "current_balance",  # ≡ original_balance under loan_level()'s first-MOB snapshot
     "mob",
 ]
+
+# VIF/WOE chart only. fico_change replaces fico_orig so orig/current FICO are not a
+# near-duplicate pair at the first-MOB snapshot (corr 0.9955 on the seed-42 panel).
+VIF_CHART_FEATURES = [
+    "fico_change",
+    "fico_current",
+    "utilization",
+    "payment_to_balance",
+    "macro",
+    "original_balance",
+]
+# Larger, separately-seeded panel used only for the VIF diagnostic — not the
+# published n=350 / seed=42 reserve run.
+VIF_DIAGNOSTIC_N = 1200
+VIF_DIAGNOSTIC_SEED = 99
+# Ceiling is set from the B1+B2 diagnostic (raw max ~1.3, after-WOE max ~1.0),
+# with headroom under the conventional VIF=5 line. The 1e-8 floor is ~1e8.
+VIF_CEILING = 5.0
 
 
 def _woe_iv(x: np.ndarray, y: np.ndarray, bins: int = 5) -> tuple[float, pd.DataFrame]:
@@ -145,11 +163,45 @@ def cut_points(panel: pd.DataFrame, features: list[str]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def vif_table(panel: pd.DataFrame, features: list[str]) -> pd.DataFrame:
-    loans = loan_level(panel)
-    x = loans[features].astype(float).replace([np.inf, -np.inf], np.nan).dropna()
+def with_fico_change(loans: pd.DataFrame) -> pd.DataFrame:
+    out = loans.copy()
+    out["fico_change"] = out["fico_current"].astype(float) - out["fico_orig"].astype(float)
+    return out
+
+
+def _woe_series(series: pd.Series, y: pd.Series, bins: int = 5) -> pd.Series:
+    try:
+        bucket = pd.qcut(series, q=bins, duplicates="drop")
+    except ValueError:
+        return series.rank(pct=True)
+    tab = pd.crosstab(bucket, y)
+    if tab.shape[1] < 2:
+        return series.rank(pct=True)
+    goods = tab.iloc[:, 0].replace(0, 0.5)
+    bads = tab.iloc[:, 1].replace(0, 0.5)
+    woe = np.log((goods / goods.sum()) / (bads / bads.sum()))
+    # Map on the Interval index itself. astype(str) keys do not match, so every
+    # row became NaN → 0 and VIF pinned at the 1e-8 floor.
+    mapped = pd.Series(bucket, index=series.index).map(woe)
+    return mapped.astype(float).fillna(0.0)
+
+
+def highest_corr_pair(frame: pd.DataFrame) -> tuple[str, str, float]:
+    cols = list(frame.columns)
+    best_a, best_b, best_c = cols[0], cols[min(1, len(cols) - 1)], -1.0
+    corr = frame.corr().abs()
+    for i, a in enumerate(cols):
+        for b in cols[i + 1 :]:
+            val = float(corr.loc[a, b])
+            if val > best_c:
+                best_a, best_b, best_c = a, b, val
+    return best_a, best_b, best_c
+
+
+def vif_frame(frame: pd.DataFrame, features: list[str]) -> pd.DataFrame:
+    x = frame[features].astype(float).replace([np.inf, -np.inf], np.nan).dropna()
     rows = []
-    for i, feat in enumerate(features):
+    for feat in features:
         y = x[feat].to_numpy()
         others = x.drop(columns=[feat]).to_numpy()
         if others.shape[1] == 0:
@@ -159,3 +211,37 @@ def vif_table(panel: pd.DataFrame, features: list[str]) -> pd.DataFrame:
         vif = 1.0 / max(1e-8, 1.0 - r2)
         rows.append({"feature": feat, "vif": float(vif)})
     return pd.DataFrame(rows)
+
+
+def vif_table(panel: pd.DataFrame, features: list[str]) -> pd.DataFrame:
+    return vif_frame(loan_level(panel), features)
+
+
+def vif_pre_post_woe(
+    panel: pd.DataFrame,
+    features: list[str] | None = None,
+    bins: int = 5,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    loans = with_fico_change(loan_level(panel))
+    feats = list(features or VIF_CHART_FEATURES)
+    before = vif_frame(loans, feats)
+    woe = loans.copy()
+    for col in feats:
+        woe[col] = _woe_series(loans[col], loans["flag_default"], bins=bins)
+    after = vif_frame(woe, feats)
+    return before, after, loans[feats]
+
+
+def assert_vif_below_ceiling(
+    vif: pd.DataFrame,
+    feature_frame: pd.DataFrame,
+    ceiling: float = VIF_CEILING,
+) -> None:
+    bad = vif.loc[vif["vif"] > ceiling]
+    if bad.empty:
+        return
+    a, b, corr = highest_corr_pair(feature_frame)
+    names = ", ".join(bad["feature"].tolist())
+    raise AssertionError(
+        f"VIF exceeds {ceiling:g} for {names}; highest |corr| pair is {a} vs {b} ({corr:.3f})"
+    )

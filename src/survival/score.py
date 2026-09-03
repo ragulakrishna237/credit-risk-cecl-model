@@ -1,4 +1,10 @@
-"""Score a frozen discrete-hazard GLM under a new macro path."""
+"""Score a frozen discrete-hazard GLM under a new macro path.
+
+``score_hazards`` is load-bearing, not leftover: the reserve waterfall
+re-scores one fitted model on baseline / downside / stagflation overlays
+instead of refitting three times. Call site: the waterfall step in
+``notebooks/generate_graphs.py`` (and the same loop in ``src/pipeline.py``).
+"""
 
 from __future__ import annotations
 

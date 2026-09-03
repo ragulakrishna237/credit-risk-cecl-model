@@ -17,6 +17,7 @@ CI runs `ruff` and the tests in `tests/`. Those tests are the claim:
 | `test_survival_identity.py` | At most one exit flag per row. Zero-covariate logit hazard reproduces the KM / life-table hazard. `S_T × PD_T` never exceeds 1, nor does the cumulative default CIF. |
 | `test_ead_is_rate.py` | EAD is a bounded rate. A dollar vector is rejected. |
 | `test_identity_assembly.py` | Downside EL > baseline EL. Raising the downside weight raises the weighted reserve. Dropping prepay from survival overstates prime EL. |
+| `test_vif_is_sane.py` | On the published n=350/seed=42 panel, VIF before and after WOE stays under 5 once `fico_change` replaces `fico_orig`. The 1e8 floor is a bug, not a result. |
 
 "Production-ready" is not a claim this README makes.
 
@@ -76,6 +77,7 @@ Portfolio LGD on this draw is ~69% (unsecured, discounted, cost-netted). The den
 data/generate_synthetic_panel.py     loan-month panel + recovery cashflows
 src/survival/kaplan_meier.py         life-table hazard by MOB × segment
 src/survival/discrete_hazard.py      logit hazard via IRLS; zero-covariate = KM
+src/survival/score.py                scores a frozen hazard fit under a different macro path; waterfall reuses one model across scenarios
 src/ead/rate_model.py                EAD as exposure / current_balance
 src/lgd/recovery_curve.py            marginal recoveries, discounted, cost-netted
 src/segmentation/hierarchical_clustering.py
